@@ -26,6 +26,10 @@ class VirtualCameraService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // No foregroundServiceType here on purpose: this service never touches
+        // the camera itself, it just shows a status notification. Declaring
+        // the "camera" type would make Android 14 require CAMERA permission
+        // before startForeground() is even allowed to run.
         startForeground(NOTIFICATION_ID, buildNotification())
         return START_STICKY
     }

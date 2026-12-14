@@ -7,22 +7,27 @@ import java.io.File
 
 class MediaRepository(private val context: Context) {
 
-    /** Copies the picked video/photo into the shared folder the hook reads from. */
-    fun publish(uri: Uri, type: String): Boolean {
+    /**
+     * Copies the picked video/photo into the shared folder the hook reads from.
+     * Returns null on success, or an error message to show the user on failure.
+     */
+    fun publish(uri: Uri, type: String): String? {
         return try {
             val extension = if (type == ConfigStore.TYPE_VIDEO) "mp4" else "jpg"
             val outFile = File(ConfigStore.mediaDir(), "current_media.$extension")
             outFile.parentFile?.mkdirs()
 
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                outFile.outputStream().use { output -> input.copyTo(output) }
-            } ?: return false
+            val input = context.contentResolver.openInputStream(uri)
+                ?: return "Couldn't open that file (no input stream)"
+            input.use { stream ->
+                outFile.outputStream().use { output -> stream.copyTo(output) }
+            }
 
             outFile.setReadable(true, false)
             ConfigStore.write(enabled = currentEnabled(), mediaPath = outFile.absolutePath, mediaType = type)
-            true
+            null
         } catch (t: Throwable) {
-            false
+            "Couldn't read that file: ${t.javaClass.simpleName}: ${t.message}"
         }
     }
 

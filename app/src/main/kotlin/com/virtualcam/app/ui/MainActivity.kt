@@ -18,11 +18,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var repository: MediaRepository
 
-    private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    private val pickVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { onMediaPicked(it, ConfigStore.TYPE_VIDEO) }
     }
 
-    private val pickPhoto = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { onMediaPicked(it, ConfigStore.TYPE_IMAGE) }
     }
 
@@ -59,11 +59,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onMediaPicked(uri: Uri, type: String) {
-        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val ok = repository.publish(uri, type)
+        // We only need to read the file once, right now, to copy its bytes —
+        // no need for takePersistableUriPermission (which some simplified
+        // pickers, like the ones bundled with LDPlayer, don't support and
+        // would fail on).
+        val error = repository.publish(uri, type)
         Toast.makeText(
             this,
-            if (ok) "Media saved" else "Couldn't read that file",
+            error ?: "Media saved",
             Toast.LENGTH_SHORT
         ).show()
         refreshStatus()
