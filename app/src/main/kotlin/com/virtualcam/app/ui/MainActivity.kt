@@ -14,7 +14,7 @@ import com.virtualcam.app.databinding.ActivityMainBinding
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private val prefs by lazy { getSharedPreferences("standalone_cam", MODE_PRIVATE) }
-    private var selectedPackages = linkedSetOf<String>()
+    private var selectedPackages: MutableSet<String> = linkedSetOf()
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { showImage(it) }
