@@ -1,12 +1,15 @@
 package com.virtualcam.app.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.virtualcam.app.R
 import com.virtualcam.app.databinding.ActivityMainBinding
@@ -31,6 +34,23 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         repository = MediaRepository(this)
+
+        // Pre-create the app's own external-files directory through the official
+        // Context API, and (on Android 9/10, where this is still a runtime
+        // permission) ask for WRITE_EXTERNAL_STORAGE. Without one of these,
+        // writing to the hardcoded Android/data/.../files path in ConfigStore
+        // fails with FileNotFoundException on some devices/emulators (seen on
+        // LDPlayer's Android 9 image) and media picking / the enable switch
+        // silently fail to persist.
+        getExternalFilesDir(null)
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1001
+            )
+        }
 
         binding.pickVideoButton.setOnClickListener {
             pickVideo.launch("video/*")
