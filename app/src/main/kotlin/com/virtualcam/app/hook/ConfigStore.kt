@@ -1,5 +1,6 @@
 package com.virtualcam.app.hook
 
+import android.os.Environment
 import java.io.File
 
 /**
@@ -11,11 +12,27 @@ import java.io.File
  * This only works because the file's "others" read bit is set explicitly
  * (see MediaRepository.publish()). No root is needed to read it — only to
  * install the LSPosed module that does the hooking in the first place.
+ *
+ * The directory is resolved at runtime via Environment.getExternalStorageDirectory()
+ * rather than hardcoded to "/storage/emulated/0": some devices/emulators (seen on
+ * LDPlayer) mount primary storage under a different user index, so a hardcoded
+ * "0" silently points at a path that was never created, and every read/write
+ * fails with FileNotFoundException. This call needs no Context and no
+ * permission, and resolves to the same physical path in both the companion
+ * app's process and whichever process the hook is running inside, as long as
+ * both run under the same device user.
+ *
+ * It lives in a plain top-level "VirtualCam" folder (e.g. "Internal storage/
+ * VirtualCam") rather than under the hidden Android/data/<package> path, so
+ * the user can see it, browse it, and manually drop/replace a file in it from
+ * any ordinary file manager app.
  */
 object ConfigStore {
 
-    private const val DIR = "/storage/emulated/0/Android/data/com.virtualcam.app/files"
-    private const val CONFIG_FILE = "$DIR/config.txt"
+    private val DIR: String
+        get() = "${Environment.getExternalStorageDirectory().absolutePath}/VirtualCam"
+    private val CONFIG_FILE: String
+        get() = "$DIR/config.txt"
 
     const val TYPE_VIDEO = "video"
     const val TYPE_IMAGE = "image"
