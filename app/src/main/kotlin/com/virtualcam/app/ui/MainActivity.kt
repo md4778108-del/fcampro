@@ -33,10 +33,10 @@ class MainActivity : AppCompatActivity() {
         repository = MediaRepository(this)
 
         binding.pickVideoButton.setOnClickListener {
-            pickVideo.launch(arrayOf("video/*"))
+            pickVideo.launch("video/*")
         }
         binding.pickPhotoButton.setOnClickListener {
-            pickPhoto.launch(arrayOf("image/*"))
+            pickPhoto.launch("image/*")
         }
         binding.enableSwitch.setOnCheckedChangeListener { _, isChecked ->
             repository.setEnabled(isChecked)
