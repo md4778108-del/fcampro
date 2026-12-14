@@ -1,110 +1,134 @@
 package com.virtualcam.app.ui
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import com.virtualcam.app.R
 import com.virtualcam.app.databinding.ActivityMainBinding
-import com.virtualcam.app.hook.ConfigStore
-import com.virtualcam.app.service.VirtualCameraService
 
 class MainActivity : AppCompatActivity() {
-
     private lateinit var binding: ActivityMainBinding
-    private lateinit var repository: MediaRepository
+    private val prefs by lazy { getSharedPreferences("standalone_cam", MODE_PRIVATE) }
+    private var selectedPackages = linkedSetOf<String>()
 
-    private val pickVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { onMediaPicked(it, ConfigStore.TYPE_VIDEO) }
+    private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { showImage(it) }
     }
-
-    private val pickPhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { onMediaPicked(it, ConfigStore.TYPE_IMAGE) }
+    private val pickVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { showVideo(it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        repository = MediaRepository(this)
-
-        // Pre-create the app's own external-files directory through the official
-        // Context API, and (on Android 9/10, where this is still a runtime
-        // permission) ask for WRITE_EXTERNAL_STORAGE. Without one of these,
-        // writing to the hardcoded Android/data/.../files path in ConfigStore
-        // fails with FileNotFoundException on some devices/emulators (seen on
-        // LDPlayer's Android 9 image) and media picking / the enable switch
-        // silently fail to persist.
-        getExternalFilesDir(null)
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                this, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1001
-            )
+        selectedPackages = linkedSetOf<String>().apply {
+            addAll(prefs.getStringSet("selected_packages", emptySet()) ?: emptySet())
         }
 
-        binding.pickVideoButton.setOnClickListener {
-            pickVideo.launch("video/*")
-        }
-        binding.pickPhotoButton.setOnClickListener {
-            pickPhoto.launch("image/*")
-        }
-        binding.enableSwitch.setOnCheckedChangeListener { _, isChecked ->
-            repository.setEnabled(isChecked)
-            val serviceIntent = Intent(this, VirtualCameraService::class.java)
-            if (isChecked) {
-                ContextCompat.startForegroundService(this, serviceIntent)
-            } else {
-                stopService(serviceIntent)
+        binding.selectAppsButton.setOnClickListener { showAppSelector() }
+        binding.pickPhotoButton.setOnClickListener { pickImage.launch("image/*") }
+        binding.pickVideoButton.setOnClickListener { pickVideo.launch("video/*") }
+        binding.clearMediaButton.setOnClickListener { clearPreview() }
+        binding.openSelectedButton.setOnClickListener { showOpenAppDialog() }
+        refreshSelectedApps()
+    }
+
+    private data class LaunchableApp(val label: String, val packageName: String)
+
+    @Suppress("DEPRECATION")
+    private fun installedLaunchableApps(): List<LaunchableApp> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(intent, 0)
+            .mapNotNull { info ->
+                val activity = info.activityInfo ?: return@mapNotNull null
+                if (activity.packageName == packageName) return@mapNotNull null
+                LaunchableApp(info.loadLabel(packageManager).toString(), activity.packageName)
             }
-            refreshStatus()
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    private fun showAppSelector() {
+        val apps = installedLaunchableApps()
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "No launchable apps found", Toast.LENGTH_SHORT).show()
+            return
         }
-        binding.openLsposedButton.setOnClickListener { openLsposedManager() }
-
-        refreshStatus()
+        val labels = apps.map { "${it.label}  (${it.packageName})" }.toTypedArray()
+        val draftSelection = selectedPackages.toMutableSet()
+        val checked = BooleanArray(apps.size) { apps[it].packageName in draftSelection }
+        AlertDialog.Builder(this)
+            .setTitle("Select apps")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                val packageName = apps[which].packageName
+                if (isChecked) draftSelection.add(packageName) else draftSelection.remove(packageName)
+            }
+            .setPositiveButton("Save") { _, _ ->
+                selectedPackages = draftSelection
+                prefs.edit().putStringSet("selected_packages", selectedPackages.toSet()).apply()
+                refreshSelectedApps()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
-    override fun onResume() {
-        super.onResume()
-        refreshStatus()
+    private fun refreshSelectedApps() {
+        val apps = installedLaunchableApps().filter { it.packageName in selectedPackages }
+        binding.selectedAppsText.text = if (apps.isEmpty()) "No apps selected" else
+            apps.joinToString("\n") { "• ${it.label}" }
     }
 
-    private fun onMediaPicked(uri: Uri, type: String) {
-        // We only need to read the file once, right now, to copy its bytes —
-        // no need for takePersistableUriPermission (which some simplified
-        // pickers, like the ones bundled with LDPlayer, don't support and
-        // would fail on).
-        val error = repository.publish(uri, type)
-        Toast.makeText(
-            this,
-            error ?: "Media saved",
-            Toast.LENGTH_SHORT
-        ).show()
-        refreshStatus()
-    }
-
-    private fun refreshStatus() {
-        val cfg = repository.currentConfig()
-        binding.enableSwitch.isChecked = cfg.enabled
-        binding.statusText.setText(if (cfg.enabled) R.string.status_on else R.string.status_off)
-        binding.selectedMediaText.text = cfg.mediaPath ?: getString(R.string.no_media_selected)
-    }
-
-    private fun openLsposedManager() {
-        val intent = packageManager.getLaunchIntentForPackage("org.lsposed.manager")
-        if (intent != null) {
-            startActivity(intent)
-        } else {
-            Toast.makeText(this, "LSPosed Manager isn't installed", Toast.LENGTH_LONG).show()
+    private fun showOpenAppDialog() {
+        val apps = installedLaunchableApps().filter { it.packageName in selectedPackages }
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "Select at least one app first", Toast.LENGTH_SHORT).show()
+            return
         }
+        AlertDialog.Builder(this)
+            .setTitle("Open selected app")
+            .setAdapter(ArrayAdapter(this, android.R.layout.simple_list_item_1, apps.map { it.label })) { _, which ->
+                val launchIntent = packageManager.getLaunchIntentForPackage(apps[which].packageName)
+                if (launchIntent != null) startActivity(launchIntent)
+                else Toast.makeText(this, "This app cannot be opened", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showImage(uri: Uri) {
+        binding.videoPreview.visibility = View.GONE
+        binding.imagePreview.visibility = View.VISIBLE
+        binding.imagePreview.setImageURI(uri)
+        binding.mediaStatus.text = "Photo preview"
+    }
+
+    private fun showVideo(uri: Uri) {
+        binding.imagePreview.visibility = View.GONE
+        binding.videoPreview.visibility = View.VISIBLE
+        binding.videoPreview.setVideoURI(uri)
+        binding.videoPreview.setOnPreparedListener { player ->
+            player.isLooping = true
+            binding.videoPreview.start()
+        }
+        binding.mediaStatus.text = "Video preview (looping)"
+    }
+
+    private fun clearPreview() {
+        binding.videoPreview.stopPlayback()
+        binding.videoPreview.visibility = View.GONE
+        binding.imagePreview.setImageDrawable(null)
+        binding.imagePreview.visibility = View.GONE
+        binding.mediaStatus.text = "No media selected"
+    }
+
+    override fun onPause() {
+        if (::binding.isInitialized && binding.videoPreview.isPlaying) binding.videoPreview.pause()
+        super.onPause()
     }
 }

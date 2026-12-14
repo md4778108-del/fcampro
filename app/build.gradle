@@ -41,6 +41,4 @@ dependencies {
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
 
-    // Xposed/LSPosed hook API — module is loaded by LSPosed on rooted devices only.
-    compileOnly 'de.robv.android.xposed:api:82'
 }
